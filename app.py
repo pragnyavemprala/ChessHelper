@@ -443,19 +443,26 @@ CHAT_MODEL, ASTRA_MODEL, STOCKFISH = load_assets()
 # ==========================================
 def render_board(board, flipped=False):
     """Renders the chess board SVG as HTML, flipped if playing as Black."""
-    if board is None:
+    if board is None or not isinstance(board, chess.Board):
         board = chess.Board()
 
     last_move = board.peek() if board.move_stack else None
-    if board.king(chess.WHITE) is None or board.king(chess.BLACK) is None:
-        board_svg = chess.svg.board(board=chess.Board(), flipped=bool(flipped), size=450)
-    else:
-        board_svg = chess.svg.board(
-            board=board,
-            lastmove=last_move,
-            flipped=bool(flipped),
-            size=450,
-        )
+    if not isinstance(last_move, chess.Move):
+        last_move = None
+
+    try:
+        if board.king(chess.WHITE) is None or board.king(chess.BLACK) is None:
+            board_svg = chess.svg.board(chess.Board(), flipped=bool(flipped), size=450)
+        else:
+            board_svg = chess.svg.board(
+                board,
+                lastmove=last_move,
+                flipped=bool(flipped),
+                size=450,
+            )
+    except TypeError:
+        # Fallback if lastmove or size/flipped raises a TypeError
+        board_svg = chess.svg.board(board, flipped=bool(flipped))
 
     b64 = base64.b64encode(board_svg.encode("utf-8")).decode("utf-8")
     return f'<img src="data:image/svg+xml;base64,{b64}"/>'
