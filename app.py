@@ -443,11 +443,22 @@ CHAT_MODEL, ASTRA_MODEL, STOCKFISH = load_assets()
 # ==========================================
 def render_board(board, flipped=False):
     """Renders the chess board SVG as HTML, flipped if playing as Black."""
+    if board is None:
+        board = chess.Board()
+
     last_move = board.peek() if board.move_stack else None
-    board_svg = chess.svg.board(board=board, lastmove=last_move, flipped=flipped, size=450)
+    if board.king(chess.WHITE) is None or board.king(chess.BLACK) is None:
+        board_svg = chess.svg.board(board=chess.Board(), flipped=bool(flipped), size=450)
+    else:
+        board_svg = chess.svg.board(
+            board=board,
+            lastmove=last_move,
+            flipped=bool(flipped),
+            size=450,
+        )
+
     b64 = base64.b64encode(board_svg.encode("utf-8")).decode("utf-8")
     return f'<img src="data:image/svg+xml;base64,{b64}"/>'
-
 
 def get_ranked_move_options(board: chess.Board, num_options: int = 5):
     """
@@ -1580,18 +1591,15 @@ def main():
     ):
         reset_game(selected_tc, chess.BLACK, current_skill_level, selected_opening)
 
+   
     # --- Clock Management ---
     base_time, increment = TIME_CONTROLS[st.session_state.time_control_key]
     if base_time is not None and not st.session_state.board.is_game_over():
         elapsed = time.time() - st.session_state.last_move_time
         if st.session_state.board.turn == chess.WHITE:
             st.session_state.white_time = max(0, st.session_state.white_time - elapsed)
-            if st.session_state.white_time == 0:
-                st.session_state.board.clear()
         else:
             st.session_state.black_time = max(0, st.session_state.black_time - elapsed)
-            if st.session_state.black_time == 0:
-                st.session_state.board.clear()
         st.session_state.last_move_time = time.time()
 
     # --- Main Layout ---
