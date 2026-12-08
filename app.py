@@ -446,7 +446,7 @@ def render_board(board, flipped=False):
     if board is None or not isinstance(board, chess.Board):
         board = chess.Board()
 
-    last_move = board.peek() if board.move_stack else None
+    last_move = board.peek() if getattr(board, "move_stack", None) else None
     if not isinstance(last_move, chess.Move):
         last_move = None
 
@@ -460,12 +460,15 @@ def render_board(board, flipped=False):
                 flipped=bool(flipped),
                 size=450,
             )
-    except TypeError:
-        # Fallback if lastmove or size/flipped raises a TypeError
-        board_svg = chess.svg.board(board, flipped=bool(flipped))
+    except Exception:
+        try:
+            board_svg = chess.svg.board(chess.Board(), flipped=bool(flipped), size=450)
+        except Exception:
+            return "<p>Board preview unavailable.</p>"
 
     b64 = base64.b64encode(board_svg.encode("utf-8")).decode("utf-8")
     return f'<img src="data:image/svg+xml;base64,{b64}"/>'
+
 
 def get_ranked_move_options(board: chess.Board, num_options: int = 5):
     """
@@ -1065,7 +1068,6 @@ def evaluate_puzzle_attempt(move: chess.Move):
         else:
             st.session_state.puzzle_solved = True
 
-            # Count each puzzle once in Attempted & Correct (first-try clean solve counts as correct)
             if not st.session_state.puzzle_counted_attempt:
                 stats["attempted"] += 1
                 if st.session_state.puzzle_failed_attempts == 0:
@@ -1073,7 +1075,6 @@ def evaluate_puzzle_attempt(move: chess.Move):
                     stats["streak"] += 1
                 st.session_state.puzzle_counted_attempt = True
 
-            # If this puzzle was reinforcing a missed theme and solved cleanly, clear that theme from retry queue
             cleared_theme_note = ""
             if puzzle.get("theme") in stats["missed_themes"] and st.session_state.puzzle_failed_attempts == 0:
                 stats["missed_themes"].remove(puzzle["theme"])
@@ -1108,7 +1109,6 @@ def evaluate_puzzle_attempt(move: chess.Move):
         st.session_state.puzzle_failed_attempts += 1
         stats["streak"] = 0
 
-        # Record failed attempt once and queue this theme for spaced repetition
         if not st.session_state.puzzle_counted_attempt:
             stats["attempted"] += 1
             st.session_state.puzzle_counted_attempt = True
@@ -1336,7 +1336,6 @@ def main():
         clean_name = player_input.strip()
         st.session_state.player_name = clean_name
 
-        # Automatically load saved DynamoDB puzzle record when player name is entered/changed
         if st.session_state.loaded_puzzle_player.lower() != clean_name.lower():
             st.session_state.puzzle_stats = load_puzzle_progress(clean_name)
             st.session_state.loaded_puzzle_player = clean_name
@@ -1598,7 +1597,6 @@ def main():
     ):
         reset_game(selected_tc, chess.BLACK, current_skill_level, selected_opening)
 
-   
     # --- Clock Management ---
     base_time, increment = TIME_CONTROLS[st.session_state.time_control_key]
     if base_time is not None and not st.session_state.board.is_game_over():
