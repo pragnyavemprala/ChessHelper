@@ -450,21 +450,23 @@ def render_board(board, flipped=False):
     if not isinstance(last_move, chess.Move):
         last_move = None
 
+    board_orientation = chess.BLACK if flipped else chess.WHITE
+
     try:
         if board.king(chess.WHITE) is None or board.king(chess.BLACK) is None:
-            board_svg = chess.svg.board(chess.Board(), flipped=bool(flipped), size=450)
+            board_svg = chess.svg.board(chess.Board(), orientation=board_orientation, size=450)
         else:
             board_svg = chess.svg.board(
                 board,
                 lastmove=last_move,
-                flipped=bool(flipped),
+                orientation=board_orientation,
                 size=450,
             )
     except Exception:
         try:
-            board_svg = chess.svg.board(chess.Board(), flipped=bool(flipped), size=450)
-        except Exception:
-            return "<p>Board preview unavailable.</p>"
+            board_svg = chess.svg.board(chess.Board(), orientation=board_orientation, size=450)
+        except Exception as e:
+            return f"<p>Board preview unavailable: {e}</p>"
 
     b64 = base64.b64encode(board_svg.encode("utf-8")).decode("utf-8")
     return f'<img src="data:image/svg+xml;base64,{b64}"/>'
