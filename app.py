@@ -327,10 +327,10 @@ def render_play_game_mode():
 
             if st.session_state.player_color == chess.WHITE:
                 col_clock1.metric("⏱️ White (You)", f"{w_min:02d}:{w_sec:02d}")
-                col_clock2.metric("⏱️ Black (AI)", f"{b_min:02d}:{b_sec:02d}")
+                #col_clock2.metric("⏱️ Black (AI)", f"{b_min:02d}:{b_sec:02d}")
             else:
                 col_clock1.metric("⏱️ Black (You)", f"{b_min:02d}:{b_sec:02d}")
-                col_clock2.metric("⏱️ White (AI)", f"{w_min:02d}:{w_sec:02d}")
+                #col_clock2.metric("⏱️ White (AI)", f"{w_min:02d}:{w_sec:02d}")
 
             if game_active and player_time < 300:
                 if st.button("➕ Add 2 Minutes (+120s)", use_container_width=True):
