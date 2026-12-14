@@ -529,18 +529,29 @@ def render_play_game_mode():
                 del st.session_state["analysis_future"]
 
             bg_color = "#f0f2f6"
+            border_color = "rgba(0,0,0,0.12)"
             if st.session_state.move_history:
                 for item in reversed(st.session_state.move_history):
                     if item.get("verdict") not in ("AI", "Book"):
-                        latest_verdict = item.get("verdict", "").upper()
-                        if "[GOOD]" in latest_verdict:
+                        latest_verdict = (item.get("verdict") or "").upper()
+                        if any(
+                            tag in latest_verdict
+                            for tag in ("[BEST]", "[EXCELLENT]", "[GREAT]")
+                        ):
+                            bg_color = "#c3e6cb"
+                            border_color = "#1e7e34"
+                        elif "[GOOD]" in latest_verdict:
                             bg_color = "#d4edda"
+                            border_color = "#28a745"
                         elif "[INACCURACY]" in latest_verdict:
                             bg_color = "#fff3cd"
+                            border_color = "#d39e00"
                         elif "[MISTAKE]" in latest_verdict:
                             bg_color = "#ffe5d0"
+                            border_color = "#fd7e14"
                         elif "[BLUNDER]" in latest_verdict:
                             bg_color = "#f8d7da"
+                            border_color = "#dc3545"
                         break
 
             analysis_display = st.session_state.coach_text
@@ -550,7 +561,7 @@ def render_play_game_mode():
             st.markdown(
                 f"""
                 <div style="background-color: {bg_color}; padding: 16px; border-radius: 8px; 
-                border-left: 5px solid rgba(0,0,0,0.1); color: #000000; font-size: 15px; line-height: 1.5; margin-bottom: 12px;">
+                border-left: 5px solid {border_color}; color: #000000; font-size: 15px; line-height: 1.5; margin-bottom: 12px;">
                     {analysis_display.replace(chr(10), '<br>')}
                 </div>
                 """,
