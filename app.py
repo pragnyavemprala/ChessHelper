@@ -19,11 +19,12 @@ from db import (
     save_game_record,
     save_puzzle_progress,
 )
-from engine import get_ranked_move_options, parse_player_move, render_board
+from engine import get_material_and_captures, get_ranked_move_options, parse_player_move, render_board
 from state import (
     execute_takeback,
     init_session_state,
     process_player_turn,
+    recalculate_accuracy,
     reset_game,
 )
 
@@ -308,18 +309,28 @@ def render_play_game_mode():
         st.session_state.last_move_time = time.time()
 
     # --- Main Layout ---
+    mat = get_material_and_captures(st.session_state.board, st.session_state.player_color)
+    adv = mat["advantage"]
+    if adv > 0:
+        material_label = f"+{adv} (You Ahead)"
+    elif adv < 0:
+        material_label = f"{adv} (AI Ahead)"
+    else:
+        material_label = "Even (0)"
+
     total_moves = st.session_state.get("total_player_moves", 0)
     best_moves = st.session_state.get("total_best_moves", 0)
     streak = st.session_state.get("best_move_streak", 0)
     last_rank_text = st.session_state.get("last_picked_rank_label", "—")
     is_best = st.session_state.get("last_was_best_move", False)
-    
+
     best_pct = (best_moves / total_moves * 100) if total_moves > 0 else 0.0
     star_badge = (
-        '<span style="color:#ffd700; text-shadow:0 0 10px #ffae00, 0 0 20px #ff6a00; font-size:1.25rem;">✦ #1 BEST MOVE!</span>' 
-        if is_best 
+        '<span style="color:#ffd700; text-shadow:0 0 10px #ffae00, 0 0 20px #ff6a00; font-size:1.25rem;">✦ #1 BEST MOVE!</span>'
+        if is_best
         else '<span style="color:#d8c39e;">☆ Not #1</span>'
     )
+
     st.markdown(
         f"""
         <div style="
@@ -340,7 +351,8 @@ def render_play_game_mode():
             <div><strong>⚡ #1 Streak:</strong> {streak}</div>
             <div>{star_badge}</div>
             <div><strong>Picked:</strong> {last_rank_text}</div>
-            <div><strong>#1 Accuracy:</strong> {best_moves}/{total_moves} ({best_pct:.1f}%)</div>
+            <div><strong>⚖️ Advantage:</strong> {material_label}</div>
+            <div><strong>✨ Accuracy:</strong> {best_moves}/{total_moves} ({best_pct:.1f}%)</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -380,10 +392,43 @@ def render_play_game_mode():
 
         error_placeholder = st.empty()
         is_board_flipped = st.session_state.player_color == chess.BLACK
-        st.write(
-            render_board(st.session_state.board, flipped=is_board_flipped),
-            unsafe_allow_html=True,
-        )
+        board_col, captures_col = st.columns([3.2, 1.3])
+        with board_col:
+            is_board_flipped = st.session_state.player_color == chess.BLACK
+            st.write(
+                render_board(st.session_state.board, flipped=is_board_flipped),
+                unsafe_allow_html=True,
+            )
+
+        with captures_col:
+            you_taken_html = " ".join(mat["taken_by_player"]) if mat["taken_by_player"] else "<em>None yet</em>"
+            ai_taken_html = " ".join(mat["taken_by_ai"]) if mat["taken_by_ai"] else "<em>None yet</em>"
+            st.markdown(
+                f"""
+                <div style="
+                    border: 2px solid #d4af37;
+                    border-radius: 12px;
+                    padding: 14px;
+                    background: linear-gradient(180deg, #1b132b 0%, #2a0d16 100%);
+                    box-shadow: 0 0 12px rgba(212, 175, 55, 0.22);
+                    color: #f7ebd2;
+                    font-family: Georgia, 'Times New Roman', serif;
+                ">
+                    <div style="font-weight:bold; color:#ffd700; border-bottom:1px solid rgba(212,175,55,0.4); padding-bottom:6px; margin-bottom:10px;">
+                        🪄 Vanquished Pieces
+                    </div>
+                    <div style="margin-bottom:12px;">
+                        <div style="font-size:0.85rem; color:#e6d5b8; margin-bottom:4px;"><strong>Taken by You</strong></div>
+                        <div style="font-size:1.35rem; letter-spacing:2px;">{you_taken_html}</div>
+                    </div>
+                    <div>
+                        <div style="font-size:0.85rem; color:#e6d5b8; margin-bottom:4px;"><strong>Taken by AI</strong></div>
+                        <div style="font-size:1.35rem; letter-spacing:2px;">{ai_taken_html}</div>
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
         is_player_turn = st.session_state.board.turn == st.session_state.player_color
         player_timed_out = base_time is not None and player_time == 0
@@ -477,6 +522,7 @@ def render_play_game_mode():
                             if st.session_state.move_history[i].get("verdict") not in ("AI", "Book"):
                                 st.session_state.move_history[i]["verdict"] = verdict
                                 break
+                        recalculate_accuracy()
                 except Exception:
                     pass
                 st.session_state.is_analyzing = False
