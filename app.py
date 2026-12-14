@@ -401,7 +401,7 @@ def render_play_game_mode():
                         move = parse_player_move(st.session_state.board, move_input)
                         if move in st.session_state.board.legal_moves:
                             with st.spinner("Analyzing move options & AI response..."):
-                                process_player_turn(move, base_time, increment, current_skill_level)
+                                process_player_turn(move, base_time, increment, current_skill_level)           
                             st.rerun()
                         else:
                             error_placeholder.error("Illegal move under current board rules!")
@@ -444,6 +444,7 @@ def render_play_game_mode():
                                     process_player_turn(
                                         chosen_move, base_time, increment, current_skill_level
                                     )
+                                st.toast(f"Moves: {st.session_state.total_player_moves}, Streak: {st.session_state.best_move_streak}")
                                 st.rerun()
 
             if st.session_state.last_options_feedback:
