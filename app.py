@@ -308,6 +308,43 @@ def render_play_game_mode():
         st.session_state.last_move_time = time.time()
 
     # --- Main Layout ---
+    total_moves = st.session_state.get("total_player_moves", 0)
+    best_moves = st.session_state.get("total_best_moves", 0)
+    streak = st.session_state.get("best_move_streak", 0)
+    last_rank_text = st.session_state.get("last_picked_rank_label", "—")
+    is_best = st.session_state.get("last_was_best_move", False)
+    
+    best_pct = (best_moves / total_moves * 100) if total_moves > 0 else 0.0
+    star_badge = (
+        '<span style="color:#ffd700; text-shadow:0 0 10px #ffae00, 0 0 20px #ff6a00; font-size:1.25rem;">✦ #1 BEST MOVE!</span>' 
+        if is_best 
+        else '<span style="color:#d8c39e;">☆ Not #1</span>'
+    )
+    st.markdown(
+        f"""
+        <div style="
+            border: 2px solid #d4af37;
+            border-radius: 12px;
+            padding: 12px 18px;
+            margin-bottom: 14px;
+            background: linear-gradient(135deg, #2b0912 0%, #141829 100%);
+            box-shadow: 0 0 14px rgba(212, 175, 55, 0.28);
+            color: #f7ebd2;
+            font-family: Georgia, 'Times New Roman', serif;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+        ">
+            <div><strong>⚡ #1 Streak:</strong> {streak}</div>
+            <div>{star_badge}</div>
+            <div><strong>Picked:</strong> {last_rank_text}</div>
+            <div><strong>#1 Accuracy:</strong> {best_moves}/{total_moves} ({best_pct:.1f}%)</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
     col1, col2 = st.columns([3, 2])
 
     with col1:
