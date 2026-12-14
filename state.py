@@ -62,6 +62,16 @@ def init_session_state():
         st.session_state.current_shuffled_options = []
     if "last_options_feedback" not in st.session_state:
         st.session_state.last_options_feedback = ""
+    if "best_move_streak" not in st.session_state:
+        st.session_state.best_move_streak = 0
+    if "last_was_best_move" not in st.session_state:
+        st.session_state.last_was_best_move = False
+    if "last_picked_rank_label" not in st.session_state:
+        st.session_state.last_picked_rank_label = "—"
+    if "total_player_moves" not in st.session_state:
+        st.session_state.total_player_moves = 0
+    if "total_best_moves" not in st.session_state:
+        st.session_state.total_best_moves = 0
 
     # Puzzle mode session state
     if "puzzle_section" not in st.session_state:
@@ -112,6 +122,11 @@ def reset_game(time_control_name, player_color, skill_level, opening_name="Free 
     st.session_state.current_ranked_options = []
     st.session_state.current_shuffled_options = []
     st.session_state.last_options_feedback = ""
+    st.session_state.best_move_streak = 0
+    st.session_state.last_was_best_move = False
+    st.session_state.last_picked_rank_label = "—"
+    st.session_state.total_player_moves = 0
+    st.session_state.total_best_moves = 0
 
     if "analysis_future" in st.session_state:
         del st.session_state["analysis_future"]
@@ -181,6 +196,34 @@ def process_player_turn(
             st.session_state.black_time += increment
 
     san_move = st.session_state.board.san(move)
+
+    matched_rank = next(
+        (opt["rank"] for opt in ranked_snapshot if opt["san"] == san_move),
+        None,
+    )
+    ordinals = {
+        1: "1st Best",
+        2: "2nd Best",
+        3: "3rd Best",
+        4: "4th Best",
+        5: "5th Best",
+    }
+
+    st.session_state.total_player_moves += 1
+    if matched_rank == 1:
+        st.session_state.total_best_moves += 1
+        st.session_state.best_move_streak += 1
+        st.session_state.last_was_best_move = True
+        st.session_state.last_picked_rank_label = "1st Best"
+    else:
+        st.session_state.best_move_streak = 0
+        st.session_state.last_was_best_move = False
+        st.session_state.last_picked_rank_label = (
+            ordinals.get(matched_rank, f"#{matched_rank} Best")
+            if matched_rank is not None
+            else "Outside Top 5"
+        )
+        
     st.session_state.board.push(move)
     st.session_state.move_history.append({"san": san_move, "verdict": "Analyzing..."})
 
