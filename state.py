@@ -8,6 +8,8 @@ from coach import ANALYSIS_EXECUTOR, analyze_move_task, generate_turn_coaching_b
 from config import OPENINGS, TIME_CONTROLS, default_puzzle_stats
 from engine import execute_ai_move, get_ranked_move_options
 
+POSITIVE_VERDICTS = ("[GOOD]", "[BEST]", "[EXCELLENT]", "[GREAT]")
+NEGATIVE_VERDICTS = ("[BLUNDER]", "[INACCURACY]", "[MISTAKE]")
 
 def init_chat_history():
     """Initializes persistent chat history and archive containers."""
@@ -20,7 +22,6 @@ def init_chat_history():
                 "content": "Welcome! Pick one of the 5 candidate opening moves below the board or type your move to begin. What is your first move?",
             }
         ]
-
 
 def init_session_state():
     """Initializes each session state key independently to survive hot-reloads."""
@@ -178,7 +179,26 @@ def reset_game(time_control_name, player_color, skill_level, opening_name="Free 
     st.session_state.coach_text = f"Playing as **{side_label}** ({opening_name}). Pick a move from the 5 options below the board!"
     st.rerun()
 
+def recalculate_accuracy():
+    """
+    Recalculates `total_best_moves` (used for accuracy %) from player moves.
+    Increments only for good/best moves; never increments for [BLUNDER] or [INACCURACY].
+    """
+    player_moves = [
+        m for m in st.session_state.move_history if m.get("verdict") not in ("AI", "Book")
+    ]
+    st.session_state.total_player_moves = len(player_moves)
 
+    credited = 0
+    for m in player_moves:
+        verdict_upper = (m.get("verdict") or "").upper()
+        if any(neg in verdict_upper for neg in NEGATIVE_VERDICTS):
+            continue
+        if any(pos in verdict_upper for pos in POSITIVE_VERDICTS) or m.get("is_top_pick"):
+            credited += 1
+
+    st.session_state.total_best_moves = credited
+    
 def process_player_turn(
     move: chess.Move,
     base_time: int | None,
@@ -225,7 +245,8 @@ def process_player_turn(
         )
         
     st.session_state.board.push(move)
-    st.session_state.move_history.append({"san": san_move, "verdict": "Analyzing..."})
+    st.session_state.move_history.append({"san": san_move, "verdict": "Analyzing...", "is_top_pick": matched_rank == 1,})
+    recalculate_accuracy()
 
     st.session_state.options_fen = None
     st.session_state.current_ranked_options = []
@@ -257,8 +278,7 @@ def process_player_turn(
     move_log = f"Played **{san_move}**" + (f" (AI replied **{ai_san}**)" if ai_san else "")
     st.session_state.messages.append({"role": "user", "content": move_log})
     st.session_state.messages.append({"role": "assistant", "content": guided_reply})
-
-
+    
 def execute_takeback(player_color):
     """Reverts the player's last turn taking side color into account."""
     if st.session_state.takeback_used or not st.session_state.move_history:
