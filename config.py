@@ -224,4 +224,3 @@ def default_puzzle_stats() -> dict:
             "missed_themes": [],
         },
     }
-```[cite: 1]
