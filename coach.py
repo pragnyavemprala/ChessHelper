@@ -360,3 +360,189 @@ def load_next_puzzle(section: str):
     st.session_state.messages.append(
         {
             "role": "assistant",
+            "content": (
+                f"🧩 **New {section} Puzzle (Level {puzzle['difficulty']}): {puzzle['title']}**\n\n"
+                f"Theme: *{puzzle['theme']}* — Find the best move for **{turn_label}**!{reinforce_tag}"
+            ),
+        }
+    )
+
+
+def evaluate_puzzle_attempt(move: chess.Move):
+    """Validates a player's move against the puzzle solution and updates progress."""
+    puzzle = st.session_state.current_puzzle
+    board = st.session_state.puzzle_board
+    step = st.session_state.puzzle_step
+    section = st.session_state.puzzle_section
+    stats = st.session_state.puzzle_stats[section]
+
+    expected_san = puzzle["solution"][step]
+    played_san = board.san(move)
+
+    board_copy = board.copy()
+    board_copy.push(move)
+    is_correct = (played_san == expected_san) or board_copy.is_checkmate()
+
+    if is_correct:
+        board.push(move)
+        st.session_state.puzzle_step += 1
+        st.session_state.puzzle_options_fen = None
+        st.session_state.puzzle_shuffled_options = []
+
+        if st.session_state.puzzle_step < len(puzzle["solution"]):
+            opp_san = puzzle["solution"][st.session_state.puzzle_step]
+            opp_move = board.parse_san(opp_san)
+            board.push(opp_move)
+            st.session_state.puzzle_step += 1
+
+            msg = (
+                f"✅ **{played_san}** is spot-on! The opponent replied **{opp_san}**. "
+                "Keep calculating—what is your winning follow-up move?"
+            )
+            st.session_state.puzzle_feedback = msg
+            st.session_state.messages.append({"role": "user", "content": f"Puzzle move: **{played_san}**"})
+            st.session_state.messages.append({"role": "assistant", "content": msg})
+        else:
+            st.session_state.puzzle_solved = True
+
+            if not st.session_state.puzzle_counted_attempt:
+                stats["attempted"] += 1
+                if st.session_state.puzzle_failed_attempts == 0:
+                    stats["correct"] += 1
+                    stats["streak"] += 1
+                st.session_state.puzzle_counted_attempt = True
+
+            cleared_theme_note = ""
+            if puzzle.get("theme") in stats["missed_themes"] and st.session_state.puzzle_failed_attempts == 0:
+                stats["missed_themes"].remove(puzzle["theme"])
+                cleared_theme_note = f"\n\n✨ **Pattern Mastered!** Cleared **{puzzle['theme']}** from your practice queue."
+
+            leveled_up = False
+            if stats["streak"] >= 2:
+                stats["level"] += 1
+                stats["streak"] = 0
+                leveled_up = True
+
+            if st.session_state.player_name:
+                save_puzzle_progress(st.session_state.player_name, st.session_state.puzzle_stats)
+
+            acc_pct = (stats["correct"] / stats["attempted"] * 100) if stats["attempted"] else 0.0
+            score_line = f"📊 **{section} Record:** **{stats['correct']} / {stats['attempted']}** correct ({acc_pct:.0f}%)"
+
+            level_note = (
+                f"\n\n🚀 **Level Up!** You've advanced to **Level {stats['level']}** in {section} puzzles!"
+                if leveled_up
+                else f"\n\n🔥 Streak: **{stats['streak']}/2** (Solve {2 - stats['streak']} more cleanly to reach Level {stats['level'] + 1}!)"
+            )
+
+            msg = (
+                f"🎉 **Puzzle Solved!** **{played_san}** nails the **{puzzle['theme']}** pattern.\n\n"
+                f"{score_line}{cleared_theme_note}{level_note}\n\nClick **Next Puzzle ➡️** to continue!"
+            )
+            st.session_state.puzzle_feedback = msg
+            st.session_state.messages.append({"role": "user", "content": f"Puzzle move: **{played_san}**"})
+            st.session_state.messages.append({"role": "assistant", "content": msg})
+    else:
+        st.session_state.puzzle_failed_attempts += 1
+        stats["streak"] = 0
+
+        if not st.session_state.puzzle_counted_attempt:
+            stats["attempted"] += 1
+            st.session_state.puzzle_counted_attempt = True
+
+        theme_name = puzzle.get("theme", "Tactical Motif")
+        if theme_name not in stats["missed_themes"]:
+            stats["missed_themes"].append(theme_name)
+
+        leveled_down = False
+        if st.session_state.puzzle_failed_attempts >= 2 and stats["level"] > 1:
+            stats["level"] -= 1
+            leveled_down = True
+
+        if st.session_state.player_name:
+            save_puzzle_progress(st.session_state.player_name, st.session_state.puzzle_stats)
+
+        flaw_prompt = (
+            "You are a Socratic Chess Puzzle Coach.\n"
+            f"Puzzle Title: {puzzle['title']} | Theme: {puzzle['theme']}\n"
+            f"Current FEN: {board.fen()}\n"
+            f"Student tried: {played_san} (Incorrect)\n"
+            f"Coach Hint: {puzzle['hint']}\n\n"
+            "STRICT RULES:\n"
+            f"1. Explain briefly in 1-2 sentences why **{played_san}** fails or misses the tactic.\n"
+            "2. Give a helpful hint based on the theme without naming the solution move or destination square.\n"
+            "3. Ask the student to try again."
+        )
+        try:
+            resp = ASTRA_MODEL.invoke(
+                [
+                    SystemMessage(content=flaw_prompt),
+                    HumanMessage(content=f"I tried {played_san} in this puzzle. Why didn't it work?"),
+                ]
+            )
+            coach_hint_msg = resp.content
+        except Exception:
+            coach_hint_msg = (
+                f"❌ **{played_san}** isn't the strongest move here. "
+                f"**Hint:** {puzzle['hint']} Try again!"
+            )
+
+        coach_hint_msg += f"\n\n🔁 *Queued **{theme_name}** so we'll practice similar positions next.*"
+        if leveled_down:
+            coach_hint_msg += f"\n📉 *Difficulty adjusted to **Level {stats['level']}** to reinforce fundamentals.*"
+
+        st.session_state.puzzle_feedback = coach_hint_msg
+        st.session_state.messages.append({"role": "user", "content": f"Tried **{played_san}**"})
+        st.session_state.messages.append({"role": "assistant", "content": coach_hint_msg})
+
+
+def process_player_turn(
+    move: chess.Move,
+    base_time: int | None,
+    increment: int,
+    current_skill_level: int,
+):
+    """Executes player move, plays AI reply, and updates ranked options & coaching chat."""
+    fen_before = st.session_state.board.fen()
+    ranked_snapshot = list(st.session_state.get("current_ranked_options", []))
+
+    if base_time is not None:
+        if st.session_state.player_color == chess.WHITE:
+            st.session_state.white_time += increment
+        else:
+            st.session_state.black_time += increment
+
+    san_move = st.session_state.board.san(move)
+    st.session_state.board.push(move)
+    st.session_state.move_history.append({"san": san_move, "verdict": "Analyzing..."})
+
+    st.session_state.options_fen = None
+    st.session_state.current_ranked_options = []
+    st.session_state.current_shuffled_options = []
+
+    ai_san = None
+    if not st.session_state.board.is_game_over():
+        ai_san = execute_ai_move(st.session_state.board, current_skill_level)
+        if ai_san:
+            st.session_state.move_history.append({"san": ai_san, "verdict": "AI"})
+
+    options_feedback, guided_reply = generate_turn_coaching_bundle(
+        fen_before_move=fen_before,
+        board_after=st.session_state.board,
+        move_history=st.session_state.move_history,
+        ranked_options=ranked_snapshot,
+        chosen_san=san_move,
+        ai_san=ai_san,
+        player_color=st.session_state.player_color,
+        opening_name=st.session_state.selected_opening,
+    )
+    st.session_state.last_options_feedback = options_feedback
+
+    st.session_state.is_analyzing = True
+    st.session_state.analysis_future = ANALYSIS_EXECUTOR.submit(
+        analyze_move_task, list(st.session_state.move_history)
+    )
+
+    move_log = f"Played **{san_move}**" + (f" (AI replied **{ai_san}**)" if ai_san else "")
+    st.session_state.messages.append({"role": "user", "content": move_log})
+    st.session_state.messages.append({"role": "assistant", "content": guided_reply})
