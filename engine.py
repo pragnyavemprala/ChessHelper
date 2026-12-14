@@ -25,7 +25,68 @@ def load_stockfish():
 
 STOCKFISH = load_stockfish()
 
+PIECE_VALUES = {
+    chess.PAWN: 1,
+    chess.KNIGHT: 3,
+    chess.BISHOP: 3,
+    chess.ROOK: 5,
+    chess.QUEEN: 9,
+}
 
+STARTING_COUNTS = {
+    chess.PAWN: 8,
+    chess.KNIGHT: 2,
+    chess.BISHOP: 2,
+    chess.ROOK: 2,
+    chess.QUEEN: 1,
+}
+
+PIECE_ICONS = {
+    chess.QUEEN: "♕",
+    chess.ROOK: "♖",
+    chess.BISHOP: "♗",
+    chess.KNIGHT: "♘",
+    chess.PAWN: "♙",
+}
+
+
+def get_material_and_captures(board: chess.Board, player_color: chess.Color) -> dict:
+    """
+    Returns captured pieces and material advantage from `player_color`'s perspective.
+    - `taken_by_player`: pieces the player has captured from the opponent
+    - `taken_by_ai`: pieces the AI has captured from the player
+    - `advantage`: positive if player is ahead in material points, negative if behind
+    """
+    ai_color = not player_color
+
+    def captured_by(capturer_color: chess.Color):
+        victim_color = not capturer_color
+        grouped = []
+        for ptype in [chess.QUEEN, chess.ROOK, chess.BISHOP, chess.KNIGHT, chess.PAWN]:
+            remaining = len(board.pieces(ptype, victim_color))
+            lost = max(0, STARTING_COUNTS[ptype] - remaining)
+            if lost <= 0:
+                continue
+            icon = PIECE_ICONS[ptype]
+            if ptype == chess.PAWN:
+                grouped.append(f"{icon} ×{lost}" if lost > 1 else icon)
+            else:
+                grouped.extend([icon] * lost)
+        return grouped
+
+    player_points = sum(
+        len(board.pieces(ptype, player_color)) * val for ptype, val in PIECE_VALUES.items()
+    )
+    ai_points = sum(
+        len(board.pieces(ptype, ai_color)) * val for ptype, val in PIECE_VALUES.items()
+    )
+
+    return {
+        "taken_by_player": captured_by(player_color),
+        "taken_by_ai": captured_by(ai_color),
+        "advantage": player_points - ai_points,
+    }
+    
 def render_board(board, flipped=False) -> str:
     """Renders the chess board SVG as HTML, flipped if playing as Black."""
     if board is None or not isinstance(board, chess.Board):
