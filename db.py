@@ -34,7 +34,6 @@ def get_player_stats(player_name: str) -> dict:
         "average_accuracy": 0.0,
         "accuracy_game_count": 0,
         "accuracy_badge_games": 0,
-        "accuracy_badge_levels": 0,
     }
     table = get_dynamo_table()
     if not table or not player_name:
@@ -58,7 +57,11 @@ def get_player_stats(player_name: str) -> dict:
             query_args["ExclusiveStartKey"] = last_key
 
         wins = sum(1 for item in items if item.get("game_status") == "Player Won")
-        accuracy_records = [item for item in items if "player_accuracy" in item]
+        accuracy_records = [
+            item
+            for item in items
+            if item.get("game_status") == "Player Won" and "player_accuracy" in item
+        ]
         average_accuracy = (
             sum(float(item["player_accuracy"]) for item in accuracy_records)
             / len(accuracy_records)
@@ -76,7 +79,6 @@ def get_player_stats(player_name: str) -> dict:
             "average_accuracy": average_accuracy,
             "accuracy_game_count": len(accuracy_records),
             "accuracy_badge_games": accuracy_badge_games,
-            "accuracy_badge_levels": min(20, int(average_accuracy // 5)),
         }
     except Exception as exc:
         st.warning(f"Could not retrieve player statistics: {exc}")
@@ -197,7 +199,7 @@ def save_game_record(
         "chat_transcript": formatted_chat,
         "total_moves": len(history),
     }
-    if player_accuracy is not None:
+    if status == "Player Won" and player_accuracy is not None:
         record.update(
             {
                 "player_accuracy": Decimal(str(round(player_accuracy, 2))),
