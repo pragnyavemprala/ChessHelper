@@ -55,10 +55,38 @@ def handle_game_completion():
     st.success(f"Game Over! Result: {result} ({status})")
 
     if not st.session_state.game_saved:
+        analysis_future = st.session_state.get("analysis_future")
+        if analysis_future:
+            with st.spinner("Finalizing the last move's accuracy..."):
+                try:
+                    analysis, verdict = analysis_future.result()
+                    if analysis is not None:
+                        st.session_state.coach_text = analysis
+                    if verdict and st.session_state.move_history:
+                        for move in reversed(st.session_state.move_history):
+                            if move.get("verdict") not in ("AI", "Book"):
+                                move["verdict"] = verdict
+                                break
+                    recalculate_accuracy()
+                except Exception:
+                    pass
+                st.session_state.is_analyzing = False
+                del st.session_state["analysis_future"]
+
+        recalculate_accuracy()
+        player_moves = st.session_state.total_player_moves
+        accurate_moves = st.session_state.total_best_moves
+        player_accuracy = accurate_moves / player_moves * 100 if player_moves else 0.0
+
         with st.spinner("Saving match summary and chat log to DynamoDB..."):
             summary = generate_game_summary(
                 st.session_state.move_history, status, st.session_state.messages
             )
+            summary += (
+                f"\n\nPlayer move accuracy: {player_accuracy:.1f}% "
+                f"({accurate_moves}/{player_moves} accurate moves)."
+            )
+            saved = False
             if st.session_state.player_name:
                 saved = save_game_record(
                     st.session_state.player_name,
@@ -66,10 +94,16 @@ def handle_game_completion():
                     st.session_state.move_history,
                     summary,
                     st.session_state.messages,
+                    player_accuracy=player_accuracy,
+                    accuracy_best_moves=accurate_moves,
+                    accuracy_move_count=player_moves,
                 )
                 if saved:
-                    st.toast("Game outcome and chat transcript recorded in DynamoDB!")
+                    st.toast("Game outcome, accuracy, and chat transcript recorded in DynamoDB!")
             st.session_state.game_saved = True
+
+        if saved:
+            st.rerun()
 
 
 def render_puzzles_mode(section: str):
@@ -430,6 +464,22 @@ def render_play_game_mode():
                 unsafe_allow_html=True,
             )
 
+            accuracy_profile = st.session_state.get("player_accuracy_stats", {})
+            game_badges = accuracy_profile.get("accuracy_badge_games", 0)
+            badge_levels = accuracy_profile.get("accuracy_badge_levels", 0)
+            st.markdown("**✨ Accuracy Badges**")
+            if game_badges:
+                st.caption(f"🪄 Magic accuracy badge × {game_badges} — one for each game above 50%")
+            else:
+                st.caption("🪄 Earn a magic accuracy badge by finishing a game above 50%.")
+            if badge_levels:
+                badges = " · ".join(
+                    f"🏅 {level * 5}%" for level in range(1, badge_levels + 1)
+                )
+                st.markdown(badges)
+            else:
+                st.caption("Reach each 5% lifetime accuracy milestone to unlock a badge.")
+
         is_player_turn = st.session_state.board.turn == st.session_state.player_color
         player_timed_out = base_time is not None and player_time == 0
 
@@ -674,6 +724,7 @@ def main():
             st.session_state.loaded_puzzle_player = clean_name
 
         stats = get_player_stats(clean_name)
+        st.session_state.player_accuracy_stats = stats
         total_p_att = sum(
             st.session_state.puzzle_stats[s]["attempted"]
             for s in ["Opening", "Middlegame", "Endgame"]
@@ -688,12 +739,20 @@ def main():
             st.sidebar.info(f"Welcome, **{clean_name}**! New profile ready.")
         else:
             win_rate = (stats["wins"] / stats["total_games"] * 100) if stats["total_games"] else 0
+            accuracy_summary = (
+                f"{stats['average_accuracy']:.1f}% across {stats['accuracy_game_count']} games"
+                if stats["accuracy_game_count"]
+                else "No saved game accuracy yet"
+            )
             st.sidebar.success(
                 f"**{clean_name}**'s Record:\n\n"
                 f"- Match Wins: **{stats['wins']}** / {stats['total_games']} ({win_rate:.1f}%)\n"
+                f"- Overall Move Accuracy: **{accuracy_summary}**\n"
+                f"- Magic Accuracy Badges: **{stats['accuracy_badge_games']}**\n"
                 f"- Puzzles Solved: **{total_p_cor}** / {total_p_att} ({p_acc:.0f}%)"
             )
     else:
+        st.session_state.player_accuracy_stats = {}
         st.sidebar.warning(
             "Enter your name to save & restore your match and puzzle records in DynamoDB."
         )
