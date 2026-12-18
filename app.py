@@ -82,10 +82,11 @@ def handle_game_completion():
             summary = generate_game_summary(
                 st.session_state.move_history, status, st.session_state.messages
             )
-            summary += (
-                f"\n\nPlayer move accuracy: {player_accuracy:.1f}% "
-                f"({accurate_moves}/{player_moves} accurate moves)."
-            )
+            if status == "Player Won":
+                summary += (
+                    f"\n\nPlayer move accuracy: {player_accuracy:.1f}% "
+                    f"({accurate_moves}/{player_moves} accurate moves)."
+                )
             saved = False
             if st.session_state.player_name:
                 saved = save_game_record(
@@ -94,12 +95,15 @@ def handle_game_completion():
                     st.session_state.move_history,
                     summary,
                     st.session_state.messages,
-                    player_accuracy=player_accuracy,
+                    player_accuracy=(player_accuracy if status == "Player Won" else None),
                     accuracy_best_moves=accurate_moves,
                     accuracy_move_count=player_moves,
                 )
                 if saved:
-                    st.toast("Game outcome, accuracy, and chat transcript recorded in DynamoDB!")
+                    if status == "Player Won":
+                        st.toast("Game outcome, accuracy, and chat transcript recorded in DynamoDB!")
+                    else:
+                        st.toast("Game outcome and chat transcript recorded in DynamoDB!")
             st.session_state.game_saved = True
 
         if saved:
@@ -466,19 +470,13 @@ def render_play_game_mode():
 
             accuracy_profile = st.session_state.get("player_accuracy_stats", {})
             game_badges = accuracy_profile.get("accuracy_badge_games", 0)
-            badge_levels = accuracy_profile.get("accuracy_badge_levels", 0)
-            st.markdown("**✨ Accuracy Badges**")
+            st.markdown("**🪄 Enchanted Chess Badges**")
             if game_badges:
-                st.caption(f"🪄 Magic accuracy badge × {game_badges} — one for each game above 50%")
-            else:
-                st.caption("🪄 Earn a magic accuracy badge by finishing a game above 50%.")
-            if badge_levels:
-                badges = " · ".join(
-                    f"🏅 {level * 5}%" for level in range(1, badge_levels + 1)
+                st.caption(
+                    f"🏅 Enchanted chess badge × {game_badges} — one for each win above 50% accuracy."
                 )
-                st.markdown(badges)
             else:
-                st.caption("Reach each 5% lifetime accuracy milestone to unlock a badge.")
+                st.caption("Earn one enchanted chess badge for each win above 50% accuracy.")
 
         is_player_turn = st.session_state.board.turn == st.session_state.player_color
         player_timed_out = base_time is not None and player_time == 0
@@ -748,7 +746,7 @@ def main():
                 f"**{clean_name}**'s Record:\n\n"
                 f"- Match Wins: **{stats['wins']}** / {stats['total_games']} ({win_rate:.1f}%)\n"
                 f"- Overall Move Accuracy: **{accuracy_summary}**\n"
-                f"- Magic Accuracy Badges: **{stats['accuracy_badge_games']}**\n"
+                f"- Enchanted Chess Badges: **{stats['accuracy_badge_games']}**\n"
                 f"- Puzzles Solved: **{total_p_cor}** / {total_p_att} ({p_acc:.0f}%)"
             )
     else:
