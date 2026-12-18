@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 import uuid
 
 import boto3
@@ -25,28 +26,61 @@ def get_dynamo_table():
 
 
 def get_player_stats(player_name: str) -> dict:
-    """Queries DynamoDB for player match records (excluding puzzle profile item)."""
+    """Loads match history and cumulative accuracy achievements for a player."""
+    empty_stats = {
+        "total_games": 0,
+        "wins": 0,
+        "is_new": True,
+        "average_accuracy": 0.0,
+        "accuracy_game_count": 0,
+        "accuracy_badge_games": 0,
+        "accuracy_badge_levels": 0,
+    }
     table = get_dynamo_table()
     if not table or not player_name:
-        return {"total_games": 0, "wins": 0, "is_new": True}
+        return empty_stats
 
     try:
-        response = table.query(
-            KeyConditionExpression=Key("player_name").eq(player_name.strip().lower())
-        )
-        items = [
-            item
-            for item in response.get("Items", [])
-            if item.get("game_id") != PUZZLE_RECORD_ID
-        ]
-        if not items:
-            return {"total_games": 0, "wins": 0, "is_new": True}
+        items = []
+        query_args = {
+            "KeyConditionExpression": Key("player_name").eq(player_name.strip().lower())
+        }
+        while True:
+            response = table.query(**query_args)
+            items.extend(
+                item
+                for item in response.get("Items", [])
+                if item.get("game_id") != PUZZLE_RECORD_ID
+            )
+            last_key = response.get("LastEvaluatedKey")
+            if not last_key:
+                break
+            query_args["ExclusiveStartKey"] = last_key
 
         wins = sum(1 for item in items if item.get("game_status") == "Player Won")
-        return {"total_games": len(items), "wins": wins, "is_new": False}
+        accuracy_records = [item for item in items if "player_accuracy" in item]
+        average_accuracy = (
+            sum(float(item["player_accuracy"]) for item in accuracy_records)
+            / len(accuracy_records)
+            if accuracy_records
+            else 0.0
+        )
+        accuracy_badge_games = sum(
+            1 for item in accuracy_records if float(item.get("player_accuracy", 0)) > 50
+        )
+
+        return {
+            "total_games": len(items),
+            "wins": wins,
+            "is_new": not items,
+            "average_accuracy": average_accuracy,
+            "accuracy_game_count": len(accuracy_records),
+            "accuracy_badge_games": accuracy_badge_games,
+            "accuracy_badge_levels": min(20, int(average_accuracy // 5)),
+        }
     except Exception as exc:
         st.warning(f"Could not retrieve player statistics: {exc}")
-        return {"total_games": 0, "wins": 0, "is_new": True}
+        return empty_stats
 
 
 def load_puzzle_progress(player_name: str) -> dict:
@@ -130,9 +164,16 @@ def save_puzzle_progress(player_name: str, puzzle_stats: dict) -> bool:
 
 
 def save_game_record(
-    player_name: str, status: str, history: list, summary: str, chat_messages: list
+    player_name: str,
+    status: str,
+    history: list,
+    summary: str,
+    chat_messages: list,
+    player_accuracy: float | None = None,
+    accuracy_best_moves: int | None = None,
+    accuracy_move_count: int | None = None,
 ) -> bool:
-    """Saves the full game details including chat transcript to DynamoDB upon game completion."""
+    """Saves the game, summary, move accuracy, and chat transcript to DynamoDB."""
     table = get_dynamo_table()
     if not table or not player_name:
         return False
@@ -156,6 +197,14 @@ def save_game_record(
         "chat_transcript": formatted_chat,
         "total_moves": len(history),
     }
+    if player_accuracy is not None:
+        record.update(
+            {
+                "player_accuracy": Decimal(str(round(player_accuracy, 2))),
+                "accuracy_best_moves": int(accuracy_best_moves or 0),
+                "accuracy_move_count": int(accuracy_move_count or 0),
+            }
+        )
 
     try:
         table.put_item(Item=record)
